@@ -49,7 +49,7 @@ axios.interceptors.response.use(
     release(error.config);
 
     if (error.response && error.response.status === 401) {
-      localStorage.removeItem('token');
+      // Forget the saved profile (the login itself is an httpOnly cookie the server controls).
       localStorage.removeItem('user');
 
       const current = window.location.pathname + window.location.search;

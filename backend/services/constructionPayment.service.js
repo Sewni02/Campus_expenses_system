@@ -1,13 +1,7 @@
 const ConstructionPayment = require('../models/constructionPayment.model');
 const { ApiError, findOrFail } = require('../utils/ApiError');
+const { nextInvoiceNo } = require('../utils/invoiceNumber');
 const { validateAmount } = require('../utils/validators');
-
-// Generates a short, human-readable invoice number, e.g. CINV-482913-57
-const generateInvoiceNo = () => {
-  const timePart = Date.now().toString().slice(-6);
-  const randPart = Math.floor(100 + Math.random() * 900);
-  return `CINV-${timePart}-${randPart}`;
-};
 
 const getPayments = async () => {
   return ConstructionPayment.find().sort({ date: -1 });
@@ -31,7 +25,7 @@ const createInvoice = async ({ title, amount, paidTo, description, date, project
   const billUrl = file ? file.path : undefined;
 
   const payment = await ConstructionPayment.create({
-    invoiceNo: generateInvoiceNo(),
+    invoiceNo: await nextInvoiceNo('CINV'),
     title,
     amount: cleanAmount,
     paidTo,
@@ -113,7 +107,7 @@ const updateInvoice = async (id, body) => {
 
   // backfill invoiceNo if this is still a legacy record missing it
   if (!payment.invoiceNo) {
-    payment.invoiceNo = generateInvoiceNo();
+    payment.invoiceNo = await nextInvoiceNo('CINV');
   }
 
   await payment.save({ validateModifiedOnly: true });

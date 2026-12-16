@@ -2,6 +2,7 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const asyncHandler = require('../utils/asyncHandler');
 const pettyCashService = require('../services/pettyCash.service');
+const { withLock } = require('../utils/keyedLock');
 
 // ----- Accountant (own data only) -----
 // GET /api/petty-cash/categories
@@ -31,7 +32,9 @@ const getMyExpenses = asyncHandler(async (req, res) => {
 
 // POST /api/petty-cash/me/expenses  { date, payee, category, description, amount }
 const createExpense = asyncHandler(async (req, res) => {
-  const result = await pettyCashService.createExpense(req.user, req.body);
+  // One voucher at a time per accountant, so two simultaneous requests cannot both
+  // pass the balance check against the same balance.
+  const result = await withLock(`petty-cash:${req.user.id}`, () => pettyCashService.createExpense(req.user, req.body));
   res.status(201).json(result);
 });
 

@@ -1,14 +1,8 @@
 const Contractor = require('../models/contractor.model');
 const { ApiError, findOrFail } = require('../utils/ApiError');
+const { nextInvoiceNo } = require('../utils/invoiceNumber');
 const { validateAmount } = require('../utils/validators');
 const { containsRegex } = require('../utils/escapeRegex');
-
-// Generates a short, human-readable invoice number, e.g. INV-482913-57
-const generateInvoiceNo = () => {
-  const timePart = Date.now().toString().slice(-6);
-  const randPart = Math.floor(100 + Math.random() * 900);
-  return `INV-${timePart}-${randPart}`;
-};
 
 const getContractors = async ({ search }) => {
   const filter = search ? { name: containsRegex(search) } : {};
@@ -133,7 +127,7 @@ const createInvoice = async (id, { amount, date, reason, note, planId }, files) 
   const billUrl = files?.bill?.[0]?.path;
 
   contractor.payments.push({
-    invoiceNo: generateInvoiceNo(),
+    invoiceNo: await nextInvoiceNo('INV'),
     amount: cleanAmount,
     invoiceDate: date || Date.now(),
     reason,
@@ -219,7 +213,7 @@ const updateInvoice = async (id, paymentId, body) => {
 
   // backfill invoiceNo if this is still a legacy record missing it
   if (!invoice.invoiceNo) {
-    invoice.invoiceNo = generateInvoiceNo();
+    invoice.invoiceNo = await nextInvoiceNo('INV');
   }
 
   await contractor.save({ validateModifiedOnly: true });

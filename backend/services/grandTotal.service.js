@@ -5,7 +5,7 @@ const OfficeExpense = require('../models/officeExpense.model');
 const PettyCashExpense = require('../models/pettyCashExpense.model');
 const LecturerSalary = require('../models/lecturerSalary.model');
 const StaffSalary = require('../models/staffSalary.model');
-const ApiError = require('../utils/ApiError');
+const { ApiError } = require('../utils/ApiError');
 
 // Grand Total (super admin dashboard)
 //
@@ -19,22 +19,29 @@ const ApiError = require('../utils/ApiError');
 //   staffSalary      = NET salary of every saved staff salary (month = the salary month)
 //
 // Pending / unpaid items are never counted.
+//
+// PERFORMANCE: the adding-up is done INSIDE MongoDB ($group), so the server only
+// receives one small row per month per source - not every record in every
+// collection. (The old version loaded all records into Node's memory on every
+// request, which gets slow and memory-hungry as the years of data pile up.)
+// The rules above are unchanged.
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const FUNCTIONS = ['constructions', 'officeExpenses', 'pettyCash', 'lecturerSalary', 'staffSalary'];
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-// Date -> 'YYYY-MM'. Dates are stored at UTC midnight, so read them in UTC (they never shift a day).
-const monthOf = (value) => {
-  if (!value) return null;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 7);
-};
-
 // A record saved before the `status` field existed has no status and counts as already paid.
-const isPaid = (status) => status === undefined || status === null || status === 'paid';
+const PAID_OR_LEGACY = { $or: [{ status: { $exists: false } }, { status: null }, { status: 'paid' }] };
+
+// Date -> 'YYYY-MM'. Dates are stored at UTC midnight, so read them in UTC (they never shift a day).
+// A missing date gives null, and null months are skipped below.
+const monthOfDate = (dateExpr) => ({ $dateToString: { format: '%Y-%m', date: dateExpr, timezone: 'UTC' } });
+
+// Groups already-filtered rows into [{ _id: 'YYYY-MM', total }].
+const groupByMonth = (monthExpr, amountExpr) => [
+  { $group: { _id: monthExpr, total: { $sum: amountExpr } } },
+];
 
 const buildMonths = async () => {
   const months = new Map();
@@ -49,60 +56,83 @@ const buildMonths = async () => {
     }
     months.get(month)[fn] += value;
   };
+  const addRows = (rows, fn) => rows.forEach((r) => add(r._id, fn, r.total));
 
-  const [constructionPayments, contractors, hardware, officeExpenses, pettyCash, lecturerSalaries, staffSalaries] =
-    await Promise.all([
-      ConstructionPayment.find().select('amount status paymentDate date').lean(),
-      Contractor.find().select('payments.amount payments.status payments.paymentDate payments.invoiceDate').lean(),
-      Hardware.find()
-        .select('payments.amount payments.status payments.date invoices.amount invoices.status invoices.paymentDate invoices.invoiceDate')
-        .lean(),
-      OfficeExpense.find({ status: 'paid' }).select('amount billMonth date billDate createdAt').lean(),
-      PettyCashExpense.find().select('amount month').lean(),
-      LecturerSalary.find({ status: 'paid' }).select('amount month').lean(),
-      StaffSalary.find().select('netSalary month').lean(),
-    ]);
+  const [
+    constructionPayments,
+    contractorPayments,
+    hardwarePayments,
+    hardwareInvoices,
+    officeExpenses,
+    pettyCash,
+    lecturerSalaries,
+    staffSalaries,
+  ] = await Promise.all([
+    // Constructions: general construction payments
+    ConstructionPayment.aggregate([
+      { $match: PAID_OR_LEGACY },
+      ...groupByMonth(monthOfDate({ $ifNull: ['$paymentDate', '$date'] }), '$amount'),
+    ]),
 
-  // Constructions: general construction payments
-  constructionPayments.forEach((p) => {
-    if (!isPaid(p.status)) return;
-    add(monthOf(p.paymentDate || p.date), 'constructions', p.amount);
-  });
+    // Constructions: contractor payments (invoice first flow; only 'paid' ones)
+    Contractor.aggregate([
+      { $unwind: '$payments' },
+      { $match: { 'payments.status': 'paid' } },
+      ...groupByMonth(monthOfDate({ $ifNull: ['$payments.paymentDate', '$payments.invoiceDate'] }), '$payments.amount'),
+    ]),
 
-  // Constructions: contractor payments (invoice first flow; only 'paid' ones)
-  contractors.forEach((c) => {
-    (c.payments || []).forEach((p) => {
-      if (p.status !== 'paid') return;
-      add(monthOf(p.paymentDate || p.invoiceDate), 'constructions', p.amount);
-    });
-  });
+    // Constructions: hardware suppliers - direct payments
+    Hardware.aggregate([
+      { $unwind: '$payments' },
+      { $match: { $or: [{ 'payments.status': { $exists: false } }, { 'payments.status': null }, { 'payments.status': 'paid' }] } },
+      ...groupByMonth(monthOfDate('$payments.date'), '$payments.amount'),
+    ]),
 
-  // Constructions: hardware suppliers (direct payments + paid invoices)
-  hardware.forEach((h) => {
-    (h.payments || []).forEach((p) => {
-      if (!isPaid(p.status)) return;
-      add(monthOf(p.date), 'constructions', p.amount);
-    });
-    (h.invoices || []).forEach((inv) => {
-      if (inv.status !== 'paid') return;
-      add(monthOf(inv.paymentDate || inv.invoiceDate), 'constructions', inv.amount);
-    });
-  });
+    // Constructions: hardware suppliers - paid invoices
+    Hardware.aggregate([
+      { $unwind: '$invoices' },
+      { $match: { 'invoices.status': 'paid' } },
+      ...groupByMonth(monthOfDate({ $ifNull: ['$invoices.paymentDate', '$invoices.invoiceDate'] }), '$invoices.amount'),
+    ]),
 
-  // Office expenses (paid bills)
-  officeExpenses.forEach((e) => {
-    const month = MONTH_PATTERN.test(e.billMonth || '') ? e.billMonth : monthOf(e.date || e.billDate || e.createdAt);
-    add(month, 'officeExpenses', e.amount);
-  });
+    // Office expenses (paid bills): the bill's own month, or - for old bills without one - the payment date.
+    OfficeExpense.aggregate([
+      { $match: { status: 'paid' } },
+      ...groupByMonth(
+        {
+          $cond: [
+            {
+              $and: [
+                { $eq: [{ $type: '$billMonth' }, 'string'] },
+                { $regexMatch: { input: '$billMonth', regex: MONTH_PATTERN.source } },
+              ],
+            },
+            '$billMonth',
+            monthOfDate({ $ifNull: ['$date', { $ifNull: ['$billDate', '$createdAt'] }] }),
+          ],
+        },
+        '$amount'
+      ),
+    ]),
 
-  // Petty cash vouchers
-  pettyCash.forEach((e) => add(e.month, 'pettyCash', e.amount));
+    // Petty cash vouchers
+    PettyCashExpense.aggregate(groupByMonth('$month', '$amount')),
 
-  // Lecturer salaries (paid)
-  lecturerSalaries.forEach((s) => add(s.month, 'lecturerSalary', s.amount));
+    // Lecturer salaries (paid)
+    LecturerSalary.aggregate([{ $match: { status: 'paid' } }, ...groupByMonth('$month', '$amount')]),
 
-  // Staff salaries (net)
-  staffSalaries.forEach((s) => add(s.month, 'staffSalary', s.netSalary));
+    // Staff salaries (net)
+    StaffSalary.aggregate(groupByMonth('$month', '$netSalary')),
+  ]);
+
+  addRows(constructionPayments, 'constructions');
+  addRows(contractorPayments, 'constructions');
+  addRows(hardwarePayments, 'constructions');
+  addRows(hardwareInvoices, 'constructions');
+  addRows(officeExpenses, 'officeExpenses');
+  addRows(pettyCash, 'pettyCash');
+  addRows(lecturerSalaries, 'lecturerSalary');
+  addRows(staffSalaries, 'staffSalary');
 
   return [...months.values()]
     .map((row) => {

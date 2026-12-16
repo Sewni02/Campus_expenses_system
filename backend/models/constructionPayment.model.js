@@ -38,4 +38,11 @@ const constructionPaymentSchema = new mongoose.Schema({
   paymentNote: { type: String },
 }, { timestamps: true });
 
+// Invoice numbers come from an atomic counter (utils/invoiceNumber.js), so they
+// never repeat. This index makes the database enforce it too. Sparse: old records
+// that have no invoice number yet are ignored.
+// (If old data already contains two identical numbers, MongoDB cannot build this
+// index and logs an error at startup - the app still works. Fix those two rows first.)
+constructionPaymentSchema.index({ invoiceNo: 1 }, { unique: true, sparse: true });
+
 module.exports = mongoose.model('ConstructionPayment', constructionPaymentSchema);
