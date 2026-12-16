@@ -30,6 +30,16 @@ const auditLogSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
-auditLogSchema.index({ createdAt: -1 });
+// Old rows delete themselves so this collection cannot grow forever.
+// Keep AUDIT_LOG_RETENTION_DAYS (default 730 = 2 years) of history. Set it to 0 to keep everything.
+// Needs MongoDB to build a NEW index on createdAt (ascending). The old descending
+// index "createdAt_-1" is no longer used and can be dropped:
+//   db.auditlogs.dropIndex('createdAt_-1')
+const retentionDays = Number(process.env.AUDIT_LOG_RETENTION_DAYS ?? 730);
+if (Number.isFinite(retentionDays) && retentionDays > 0) {
+  auditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: Math.round(retentionDays * 24 * 60 * 60) });
+} else {
+  auditLogSchema.index({ createdAt: 1 });
+}
 
 module.exports = mongoose.model('AuditLog', auditLogSchema);

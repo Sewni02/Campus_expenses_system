@@ -1,13 +1,7 @@
 const Hardware = require('../models/hardware.model');
 const { ApiError, findOrFail } = require('../utils/ApiError');
+const { nextInvoiceNo } = require('../utils/invoiceNumber');
 const { validateAmount, validateQuantity, MAX_QUANTITY } = require('../utils/validators');
-
-// Generates a short, human-readable invoice number, e.g. HINV-482913-57
-const generateInvoiceNo = () => {
-  const timePart = Date.now().toString().slice(-6);
-  const randPart = Math.floor(100 + Math.random() * 900);
-  return `HINV-${timePart}-${randPart}`;
-};
 
 const getHardware = async () => {
   return Hardware.find().sort({ createdAt: -1 });
@@ -300,7 +294,7 @@ const createInvoice = async (id, { amount, date, reason, note, projectName }, fi
   const billUrl = bills[0]?.url;
 
   hardware.invoices.push({
-    invoiceNo: generateInvoiceNo(),
+    invoiceNo: await nextInvoiceNo('HINV'),
     amount: cleanAmount,
     invoiceDate: date || Date.now(),
     reason,
@@ -389,7 +383,7 @@ const updateInvoice = async (id, invoiceId, body, files) => {
   }
 
   if (!invoice.invoiceNo) {
-    invoice.invoiceNo = generateInvoiceNo();
+    invoice.invoiceNo = await nextInvoiceNo('HINV');
   }
 
   await hardware.save({ validateModifiedOnly: true });

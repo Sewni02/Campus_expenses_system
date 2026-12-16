@@ -4,6 +4,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
 require('dotenv').config();
 
 // Fail fast with a clear message instead of crashing deep inside some
@@ -69,7 +70,21 @@ app.use(requireTrustedOrigin);
 
 if (process.env.NODE_ENV !== 'production') {
   app.use(morgan('dev'));
+} else {
+  // Production: log only failed requests (4xx / 5xx). Enough to investigate problems
+  // without filling the log file with every successful page load.
+  app.use(morgan('combined', { skip: (req, res) => res.statusCode < 400 }));
 }
+
+// Health check for uptime monitors (UptimeRobot, cPanel cron, load balancer).
+// Placed BEFORE the rate limiters / audit log on purpose: it is cheap, needs no
+// login and reveals nothing except "up or down".
+//   200 -> app is running and MongoDB is connected
+//   503 -> app is running but MongoDB is not connected
+app.get('/api/health', (req, res) => {
+  const dbUp = mongoose.connection.readyState === 1;
+  res.status(dbUp ? 200 : 503).json({ status: dbUp ? 'ok' : 'degraded', database: dbUp ? 'connected' : 'disconnected' });
+});
 
 // Slow down brute-force attempts, but ONLY on the endpoints an attacker would
 // hammer. /api/auth/me is called on every dashboard load by logged-in users,
@@ -190,7 +205,41 @@ connectDB().then(async () => {
   } catch (err) {
     if (err.codeName !== 'NamespaceNotFound') console.warn('Could not check lecturer salary indexes:', err.message);
   }
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  // Graceful shutdown: when the host restarts the app (deploy, cPanel restart, Ctrl+C),
+  // stop taking new requests, let running ones finish, then close the database.
+  // Without this a restart can cut a payment save in half.
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`${signal} received - shutting down gracefully`);
+    // If something hangs, force-quit after 10 seconds.
+    setTimeout(() => process.exit(1), 10000).unref();
+    server.close(async () => {
+      try {
+        await mongoose.connection.close();
+      } catch (err) {
+        console.error('Error while closing MongoDB:', err.message);
+      }
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+});
+
+// A promise error nobody handled: log it, keep running (one bad request should not take the site down).
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason);
+});
+
+// A truly unexpected crash: the app may be in a broken state, so log it and exit.
+// The host (cPanel Passenger / pm2 / systemd) starts a fresh copy automatically.
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception - exiting:', err);
+  process.exit(1);
 });
