@@ -15,7 +15,7 @@
   "license": "ISC",
   "dependencies": {
     "bcrypt": "^6.0.0",
-    "cloudinary": "^1.41.3",
+    "cloudinary": "^2.12.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
@@ -26,8 +26,7 @@
     "mongoose": "^9.9.5",
     "morgan": "^1.10.0",
     "multer": "^2.3.0",
-    "multer-storage-cloudinary": "^4.0.0",
-    "nodemailer": "^9.1.1"
+    "nodemailer": "^11.4.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.7"

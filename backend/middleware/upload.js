@@ -1,13 +1,10 @@
 const multer = require('multer');
-const { CloudinaryStorage } = require('multer-storage-cloudinary');
+const createCloudinaryStorage = require('./cloudinaryStorage');
 const cloudinary = require('../config/cloudinary');
 
-const storage = new CloudinaryStorage({
-  cloudinary: cloudinary,
-  params: {
-    folder: 'campus-expenses/bank-slips',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'pdf'],
-  },
+const storage = createCloudinaryStorage(cloudinary, {
+  folder: 'campus-expenses/bank-slips',
+  allowed_formats: ['jpg', 'jpeg', 'png', 'pdf'],
 });
 
 // Limit each upload to 5 MB and only allow the file types the app actually uses.
