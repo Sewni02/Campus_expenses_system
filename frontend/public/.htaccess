@@ -1,0 +1,10 @@
+# cPanel / Apache: send every page address (/login, /dashboard ...) to index.html,
+# so refreshing a page does not show "404 Not Found".
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
