@@ -1,3 +1,4 @@
+import { money } from './format';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { monthLabel } from './pettyCash';
@@ -16,7 +17,6 @@ const GREEN = [47, 125, 87];
 const RED = [179, 56, 44];
 
 const slug = (text) => String(text || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '');
-const money = (v) => Number(v || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rs = (v) => `Rs. ${money(v)}`;
 
 export const salaryTotalsFileName = (month, locationName) => `Salary_Totals_${month}_${slug(locationName || 'All_locations')}.pdf`;

@@ -243,3 +243,9 @@ process.on('uncaughtException', (err) => {
   console.error('Uncaught exception - exiting:', err);
   process.exit(1);
 });
+
+// Check the email login at startup, so a wrong App Password is noticed straight away.
+require('./config/email')
+  .verify()
+  .then(() => console.log('✅ Email ready'))
+  .catch((err) => console.error('❌ Email not working:', err.message));

@@ -24,7 +24,7 @@ const RING_C = 2 * Math.PI * RING_R;
 // where each segment starts on the ring (running total of the earlier segments)
 const RING_OFFSETS = AREAS.map((_, i) => AREAS.slice(0, i).reduce((sum, a) => sum + (a.pct / 100) * RING_C, 0));
 
-export const ICONS = {
+const ICONS = {
   mail: (
     <>
       <rect x="3" y="5" width="18" height="14" rx="2.5" />

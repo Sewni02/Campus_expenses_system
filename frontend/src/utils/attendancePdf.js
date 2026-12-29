@@ -1,3 +1,4 @@
+import { money } from './format';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { monthLabel } from './pettyCash';
@@ -14,7 +15,6 @@ const BLUE = [30, 86, 194];
 
 const slug = (text) => String(text || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '');
 const round2 = (n) => Math.round(n * 100) / 100;
-const money = (v) => Number(v || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // 0 is shown as "-" so the sheet is easy to read; half days show as 25.5
 const days = (n) => (n ? String(round2(n)) : '-');
 
