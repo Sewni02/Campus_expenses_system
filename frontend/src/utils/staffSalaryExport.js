@@ -1,3 +1,4 @@
+import { money } from './format';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { monthLabel } from './pettyCash';
@@ -11,7 +12,6 @@ const BLUE = [30, 86, 194];
 const slug = (text) => String(text || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '');
 const round2 = (n) => Math.round(n * 100) / 100;
 // numbers only (the column headers say "Rs.") so the tables stay narrow
-const money = (v) => Number(v || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // By location, then employee number (E2 before E10), then name.
 const sortRecords = (records) =>

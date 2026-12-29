@@ -172,9 +172,12 @@ function BankSelect({ value, onChange }) {
   const known = value === '' || SRI_LANKAN_BANKS.includes(value);
   const [other, setOther] = useState(!known);
 
-  useEffect(() => {
+  // when the value changes from outside, work out again whether it is a custom bank name
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
     setOther(!(value === '' || SRI_LANKAN_BANKS.includes(value)));
-  }, [value]);
+  }
 
   if (other) {
     return <input type="text" placeholder="Bank name" maxLength={100} value={value} onChange={(e) => onChange(e.target.value)} />;
@@ -1204,6 +1207,15 @@ function SalaryForm({ batch, mode, medium, formulas = [], editing, defaultMonth,
     setMessage(null);
   }, [editing, batch]);
 
+  // The lecturer's own rates for THIS medium (English and Sinhala have different sub fees) fill in the calculation.
+  const applyRates = (l) => {
+    const str = (k) => (rateFor(l, medium, k) ? String(rateFor(l, medium, k)) : '');
+    setFixedAmount(str('fixedSalary'));
+    setSubFeeInput(str('subFee'));
+    setPercentageInput(str('percentage'));
+    setHourRateInput(str('hourRate'));
+  };
+
   // Only the lecturers who teach in this medium (English-only lecturers are not offered in the Sinhala tab, and the other way round).
   const lecturersHere = batch.lecturers.filter(
     (l) => (!ENTRY_MEDIUMS.some(([key]) => key === l.medium) || l.medium === medium) && (!l.modes || l.modes.length === 0 || l.modes.includes(mode) || (mode === 'recording' && l.modes.includes('online')))
@@ -1219,15 +1231,6 @@ function SalaryForm({ batch, mode, medium, formulas = [], editing, defaultMonth,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [medium, mode]);
   const lecturer = batch.lecturers.find((l) => l._id === lecturerId) || null;
-
-  // The lecturer's own rates for THIS medium (English and Sinhala have different sub fees) fill in the calculation.
-  const applyRates = (l) => {
-    const str = (k) => (rateFor(l, medium, k) ? String(rateFor(l, medium, k)) : '');
-    setFixedAmount(str('fixedSalary'));
-    setSubFeeInput(str('subFee'));
-    setPercentageInput(str('percentage'));
-    setHourRateInput(str('hourRate'));
-  };
 
   // Choosing a lecturer fills in how they are paid.
   const pickLecturer = (id) => {
@@ -1897,7 +1900,7 @@ function DegreePaymentPanel({ degree, month, lecturers, isAdmin }) {
   const slip = slips.find((x) => x.faculty === degree) || null;
   const loadSlips = () =>
     axios.get('/api/lecturer-salary/slips', { params: { month } }).then((res) => setSlips(res.data)).catch(() => setSlips([]));
-  useEffect(() => { setMessage(null); loadSlips(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [month]);
+  useEffect(() => { setMessage(null); loadSlips(); }, [month]);
 
   const pick = (e) => {
     const chosen = e.target.files[0] || null;
